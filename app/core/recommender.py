@@ -127,11 +127,17 @@ class RecommenderConfig:
     pantry_alpha = 0.0 -> ignore model; pure pantry overlap.
     mmr_lambda = None -> no diversity rerank, plain top-K.
     mmr_lambda in (0, 1) -> MMR rerank: 1.0=pure relevance, 0.0=pure diversity.
+    epsilon in [0, 1] -> fraction of candidate-pool slots filled by random
+        items drawn from the top-`explore_pool_size` by score (rather than
+        the top-`mmr_pool` exploit set). Acts as inter-call exploration on
+        top of MMR's intra-list diversity. 0 = pure exploit, 0.1 default.
     """
 
     mmr_lambda: float | None = 0.7
     mmr_pool: int = 50
     pantry_alpha: float = 0.7
+    epsilon: float = 0.10
+    explore_pool_size: int = 500
     cold_history_threshold: int = 1   # h >= this uses model; below uses popularity
     onboarding_filter_threshold: int = 3  # h < this applies onboarding tags as HARD filter
 
@@ -714,6 +720,8 @@ class RecipeRecommender:
         mmr_lambda: float | None = None,
         mmr_pool: int | None = None,
         pantry_alpha: float | None = None,
+        epsilon: float | None = None,
+        seed: int | None = None,
     ) -> pd.DataFrame:
         """The single entry point used by the app.
 
@@ -726,13 +734,21 @@ class RecipeRecommender:
           - allergen hard filter
           - drop seen (saves, ratings, recently_shown)
           - pantry soft re-rank
-          - optional MMR diversity
+          - epsilon-greedy split of the final K:
+              * (1 - epsilon) * K slots -> MMR over top mmr_pool by score
+              * epsilon       * K slots -> random sample from top explore_pool_size
           - record final picks into profile.recently_shown
+
+        Pass `seed` for deterministic exploration (used by the notebook
+        sweep and the smoke test); leave as None in the app for real
+        stochastic behavior on every reroll.
         """
         cfg = self.config
         mmr_lambda = cfg.mmr_lambda if mmr_lambda is None else mmr_lambda
         mmr_pool = cfg.mmr_pool if mmr_pool is None else mmr_pool
         pantry_alpha = cfg.pantry_alpha if pantry_alpha is None else pantry_alpha
+        epsilon = cfg.epsilon if epsilon is None else epsilon
+        epsilon = float(np.clip(epsilon, 0.0, 1.0))
 
         history = profile.positive_recipe_ids()
         h = len(history)
@@ -784,16 +800,46 @@ class RecipeRecommender:
         # Mask filtered items.
         blended[~keep] = -np.inf
 
-        # --- Step 4: select top-K, optionally via MMR ---
+        # --- Step 4: epsilon-greedy split, MMR on exploit, random on explore ---
+        # Reserve floor(epsilon * k) slots of the final K for random exploration
+        # items drawn from the top-`explore_pool_size` by score; fill the rest
+        # via MMR over the exploit pool. This is the canonical bandit framing:
+        # with probability epsilon per slot, pull a random arm; else exploit.
         take = min(int(k), n_keep)
-        if mmr_lambda is None:
-            top_idx = np.argpartition(-blended, take - 1)[:take]
-            top_idx = top_idx[np.argsort(-blended[top_idx])]
-        else:
+        n_explore = int(np.floor(epsilon * take))
+        n_explore = min(n_explore, max(0, n_keep - 1))
+        n_exploit = take - n_explore
+
+        # --- 4a: exploit slots (MMR over top mmr_pool by score) ---
+        exploit_picks = np.empty(0, dtype=np.int64)
+        if n_exploit > 0:
             pool_size = min(mmr_pool, n_keep)
             pool_idx = np.argpartition(-blended, pool_size - 1)[:pool_size]
             pool_idx = pool_idx[np.argsort(-blended[pool_idx])]
-            top_idx = self.mmr_rerank(pool_idx, blended, take, float(mmr_lambda))
+            if mmr_lambda is None:
+                exploit_picks = pool_idx[:n_exploit]
+            else:
+                exploit_picks = self.mmr_rerank(
+                    pool_idx, blended, n_exploit, float(mmr_lambda)
+                )
+
+        # --- 4b: explore slots (random sample from top-explore_pool_size) ---
+        explore_picks = np.empty(0, dtype=np.int64)
+        if n_explore > 0:
+            wider_size = min(cfg.explore_pool_size, n_keep)
+            wider_idx = np.argpartition(-blended, wider_size - 1)[:wider_size]
+            candidates = np.setdiff1d(wider_idx, exploit_picks, assume_unique=False)
+            candidates = candidates[np.isfinite(blended[candidates])]
+            if len(candidates) > 0:
+                rng = np.random.default_rng(seed)
+                take_explore = min(n_explore, len(candidates))
+                explore_picks = rng.choice(candidates, size=take_explore, replace=False)
+
+        # Exploit picks first (in MMR diversity order), explore picks last
+        # (score-sorted) so the UI shows best matches above the surprise picks.
+        if len(explore_picks) > 0:
+            explore_picks = explore_picks[np.argsort(-blended[explore_picks])]
+        top_idx = np.concatenate([exploit_picks, explore_picks])
 
         # --- Step 5: format result + update recently_shown ---
         out = self.recipes_aligned.iloc[top_idx][DISPLAY_COLS].copy()

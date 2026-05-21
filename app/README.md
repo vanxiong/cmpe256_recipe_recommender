@@ -122,17 +122,26 @@ Profile (saves/ratings/pantry/allergens/onboarding-prefs)
         │
         ▼
 ┌──────────────────────────────────────────────────────────┐
-│ Step 4: MMR diversity rerank (λ=0.7 default)              │
-│   Greedy pick from top-50 pool: relevance vs redundancy   │
+│ Step 4: ε-greedy split of the final K                      │
+│   (1−ε)·K  exploit slots → MMR over top-50 by score        │
+│       ε·K  explore slots → random from top-500 by score    │
+│   Defaults: ε=0.10, λ=0.7                                  │
 └──────────────────────────────────────────────────────────┘
         │
         ▼
    Top-K with missing_ingredients column → cards in UI
 ```
 
-The three sliders on the Recommend page (`How many`, `Diversity vs.
-relevance`, `Model vs. pantry`) expose `k`, `mmr_lambda`, and
-`pantry_alpha` so you can sanity-check the blend visually.
+The four sliders on the Recommend page (`How many`, `Diversity vs.
+relevance (λ)`, `Exploration (ε)`, `Model vs. pantry`) expose `k`,
+`mmr_lambda`, `epsilon`, and `pantry_alpha` so you can sanity-check the
+blend visually.
+
+**MMR vs ε-greedy in one line:** MMR diversifies the embedding space
+*within* the top-scoring region (intra-list); ε-greedy injects random
+items from *outside* the top-scoring region (inter-session). They're
+complementary — MMR makes one list look varied, ε-greedy makes
+*successive* lists feel fresh.
 
 ## Known limitations
 

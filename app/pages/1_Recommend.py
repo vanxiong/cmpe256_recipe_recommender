@@ -53,9 +53,18 @@ def main() -> None:
         st.subheader("Recommend settings")
         k = st.slider("How many", min_value=4, max_value=20, value=10, step=2)
         mmr_lambda = st.slider(
-            "Diversity vs. relevance",
+            "Diversity vs. relevance (\u03bb)",
             min_value=0.0, max_value=1.0, value=0.7, step=0.05,
             help="1.0 = pure top-K by relevance. Lower = more variety in the results.",
+        )
+        epsilon = st.slider(
+            "Exploration (\u03b5)",
+            min_value=0.0, max_value=0.4, value=0.10, step=0.05,
+            help=(
+                "Fraction of result slots filled with random items drawn from a "
+                "wider pool (top-500 by score). 0 = pure exploit. 0.1 = "
+                "about 1 in 10 picks is a surprise. Hard filters still apply."
+            ),
         )
         pantry_alpha = st.slider(
             "Model vs. pantry",
@@ -114,6 +123,7 @@ def main() -> None:
                 k=k,
                 mmr_lambda=mmr_lambda,
                 pantry_alpha=pantry_alpha,
+                epsilon=epsilon,
             )
         # Persist the newly-shown items so subsequent calls give different results.
         store.add_recently_shown(profile.id, df["recipe_id"].dropna().astype(int).tolist())

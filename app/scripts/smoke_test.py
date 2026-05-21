@@ -172,6 +172,23 @@ def main() -> None:
     sample = rec.search_recipes(query="pizza", limit=5)
     show(sample, cols=["recipe_id", "name", "difficulty_bucket", "tag_list"])
 
+    line("9. epsilon-greedy: e>0 should surface items outside the top-50 exploit pool")
+    profile.recently_shown.clear()
+    res_eps0 = rec.recommend_for_profile(profile, k=10, epsilon=0.0, seed=0)
+    profile.recently_shown.clear()
+    res_eps3 = rec.recommend_for_profile(profile, k=10, epsilon=0.3, seed=0)
+    eps0_ids = set(res_eps0["recipe_id"])
+    eps3_ids = set(res_eps3["recipe_id"])
+    new_with_eps = eps3_ids - eps0_ids
+    print(f"e=0.0 ids: {sorted(eps0_ids)[:5]} ...")
+    print(f"e=0.3 ids: {sorted(eps3_ids)[:5]} ...")
+    print(f"items introduced by exploration: {len(new_with_eps)} / 10")
+    assert len(new_with_eps) >= 1, (
+        "epsilon=0.3 produced no new items vs epsilon=0.0; "
+        "epsilon-greedy injection is not effective"
+    )
+    print("OK epsilon-greedy injects exploration items")
+
     print()
     print("ALL SMOKE TESTS PASSED")
 

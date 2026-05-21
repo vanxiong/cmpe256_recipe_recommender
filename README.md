@@ -188,9 +188,17 @@ augmented with:
   per-item ingredient-overlap score. Recipes the user can make get a
   ranking bump, but the model can still surface a recipe the user is one
   ingredient short of.
-- **MMR diversity rerank** — greedy reranking from a top-50 pool to
+- **MMR diversity rerank (λ)** — greedy reranking from a top-50 pool to
   trade off relevance vs. embedding redundancy. The slider lets the user
-  pick anything from pure exploit (λ=1) to high exploration (λ≈0.3).
+  pick anything from pure exploit (λ=1) to high diversity (λ≈0.3).
+- **ε-greedy random injection (ε)** — reserves `ε·K` of the final K
+  slots for items drawn at random from the top-500 by score, so the
+  recommender occasionally surfaces recipes outside the top-50 exploit
+  pool. Complementary to MMR: MMR handles intra-list embedding
+  diversity, ε-greedy handles inter-session exploration of the score
+  distribution. Hard filters still apply, so exploration never violates
+  allergen/dietary constraints. (A full contextual bandit with online
+  per-arm updates is the natural future-work extension.)
 - **Recently-shown mask** — every recommend call remembers what it
   showed (sliding window of 10k items), so repeated clicks return fresh
   picks.
@@ -206,7 +214,7 @@ difficulty**, biased by the onboarding answers. Once the user has even
 
 - Multi-profile (create / switch / delete), all local SQLite.
 - 4-step onboarding: name → difficulty → favorite cuisines → allergens.
-- Personalized recommend page with three sliders (count, MMR λ, pantry α).
+- Personalized recommend page with four sliders (count, MMR λ, exploration ε, pantry α).
 - Browse the full catalog by name + tag + difficulty.
 - Save, rate (1–5 stars), and revisit history.
 - Pantry editor with fuzzy ingredient matching (rapidfuzz). Recipes
